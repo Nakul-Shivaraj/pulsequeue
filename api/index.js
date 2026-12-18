@@ -18,9 +18,9 @@ const io = new Server(server, { cors: { origin: "*" } });
 const db = new Pool({
   host: process.env.PGHOST || "localhost",
   port: 5432,
-  user: "pulse",
-  password: "pulse",
-  database: "pulsequeue",
+  user: process.env.PGUSER || "pulse",
+  password: process.env.PGPASSWORD || "pulse",
+  database: process.env.PGDATABASE || "pulsequeue",
 });
 
 // Redis queues: one for normal jobs, one for jobs that ran out of tries
@@ -91,6 +91,16 @@ function parseId(req, res) {
   }
   return id;
 }
+
+// Health check: Kubernetes calls this to know if the API is ready for traffic
+app.get("/health", async (req, res) => {
+  try {
+    await db.query("SELECT 1");
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
+});
 
 // Submit a new job
 // Optional header "Idempotency-Key": sending the same key twice returns the first job

@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: pulsequeue
+spec:
+  replicas: 1   # Socket.io with more than 1 API pod would need sticky sessions
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: api
+          image: pulsequeue-api:latest
+          imagePullPolicy: Never   # use the image we loaded into kind, don't download
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: REDIS_HOST
+              value: redis
+            - name: PGUSER
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_USER } }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_PASSWORD } }
+            - name: PGDATABASE
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_DB } }
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: pulsequeue
+spec:
+  selector:
+    app: api
+  ports:
+    - port: 3000
+      targetPort: 3000

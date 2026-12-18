@@ -27,6 +27,7 @@ services:
 
   api:
     build: ./api
+    image: pulsequeue-api:latest
     environment:
       PGHOST: postgres     # inside Docker, services find each other by name
       REDIS_HOST: redis
@@ -41,6 +42,7 @@ services:
 
   worker:
     build: ./worker
+    image: pulsequeue-worker:latest
     environment:
       PGHOST: postgres
       REDIS_HOST: redis
@@ -52,6 +54,7 @@ services:
     restart: unless-stopped
 
   dashboard:
+    image: pulsequeue-dashboard:latest
     build:
       context: ./dashboard
       args:

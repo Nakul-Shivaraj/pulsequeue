@@ -1,0 +1,35 @@
+# The number of workers is controlled by KEDA (30-worker-autoscaler.yaml)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: pulsequeue
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      terminationGracePeriodSeconds: 30   # time to finish the current job before shutdown
+      containers:
+        - name: worker
+          image: pulsequeue-worker:latest
+          imagePullPolicy: Never
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: REDIS_HOST
+              value: redis
+            - name: PGUSER
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_USER } }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_PASSWORD } }
+            - name: PGDATABASE
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_DB } }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 250m, memory: 192Mi }

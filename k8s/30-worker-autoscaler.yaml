@@ -1,0 +1,25 @@
+# KEDA watches the Redis queue and scales workers up when jobs pile up.
+# Under the hood it creates a normal Kubernetes HPA (see: kubectl get hpa -n pulsequeue).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker-autoscaler
+  namespace: pulsequeue
+spec:
+  scaleTargetRef:
+    name: worker            # the Deployment to scale
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  pollingInterval: 5        # check the queue every 5 seconds
+  cooldownPeriod: 30
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 30   # scale back down after 30s (default is 5 min)
+  triggers:
+    - type: redis
+      metadata:
+        address: redis.pulsequeue.svc.cluster.local:6379
+        listName: bull:jobs:wait   # BullMQ's list of waiting jobs
+        listLength: "5"            # aim for about 5 waiting jobs per worker

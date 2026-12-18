@@ -11,9 +11,9 @@ const WORKER_NAME = process.env.WORKER_NAME || os.hostname();
 const db = new Pool({
   host: process.env.PGHOST || "localhost",
   port: 5432,
-  user: "pulse",
-  password: "pulse",
-  database: "pulsequeue",
+  user: process.env.PGUSER || "pulse",
+  password: process.env.PGPASSWORD || "pulse",
+  database: process.env.PGDATABASE || "pulsequeue",
 });
 
 const connection = {
