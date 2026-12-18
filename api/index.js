@@ -52,7 +52,12 @@ app.post("/jobs", async (req, res) => {
     const job = rows[0];
 
     // 2. Put it on the Redis queue (BullMQ doesn't allow plain number ids)
-    await jobQueue.add(type, { id: job.id, payload }, { jobId: `job-${job.id}` });
+    // Retry settings: 3 tries total, waiting 1s then 2s between tries
+    await jobQueue.add(type, { id: job.id, payload }, {
+      jobId: `job-${job.id}`,
+      attempts: 3,
+      backoff: { type: "exponential", delay: 1000 },
+    });
 
     res.status(201).json(job);
   } catch (err) {

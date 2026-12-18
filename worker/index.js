@@ -40,6 +40,12 @@ async function processJob(job) {
   // 2. Pretend to do real work (send email, resize image, etc.)
   await sleep(2000);
 
+  // For testing: fail the first N tries if payload.failTimes is set
+  const failTimes = job.data.payload?.failTimes || 0;
+  if (job.attemptsMade < failTimes) {
+    throw new Error(`Simulated failure on try ${job.attemptsMade + 1}`);
+  }
+
   // 3. Mark it as done
   const result = { message: `${job.name} finished by ${WORKER_NAME}` };
   await db.query(
@@ -56,13 +62,15 @@ setup()
   .then(() => {
     const worker = new Worker("jobs", processJob, { connection });
 
-    // If a job throws an error, record it in Postgres
+    // If a try fails: mark "retrying" if tries are left, otherwise "failed"
     worker.on("failed", async (job, err) => {
       if (!job) return;
-      console.log(`[${WORKER_NAME}] job ${job.data.id} failed: ${err.message}`);
+      const outOfTries = job.attemptsMade >= (job.opts.attempts || 1);
+      const status = outOfTries ? "failed" : "retrying";
+      console.log(`[${WORKER_NAME}] job ${job.data.id} ${status}: ${err.message}`);
       await db.query(
-        "UPDATE jobs SET status = 'failed', error = $2, updated_at = now() WHERE id = $1",
-        [job.data.id, err.message]
+        "UPDATE jobs SET status = $3, error = $2, updated_at = now() WHERE id = $1",
+        [job.data.id, err.message, status]
       );
     });
 
