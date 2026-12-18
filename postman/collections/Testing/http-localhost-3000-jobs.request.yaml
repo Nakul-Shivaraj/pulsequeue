@@ -1,0 +1,9 @@
+$kind: http-request
+name: http://localhost:3000/jobs
+description: ""
+url: http://localhost:3000/jobs
+method: POST
+body:
+  type: json
+  content: '{ "type": "send_email", "payload": { "to": "test@example.com" } }'
+order: 1000

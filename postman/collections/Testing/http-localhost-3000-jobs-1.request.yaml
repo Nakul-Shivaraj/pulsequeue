@@ -1,0 +1,6 @@
+$kind: http-request
+name: http://localhost:3000/jobs/1
+description: ""
+url: http://localhost:3000/jobs/1
+method: GET
+order: 2000
