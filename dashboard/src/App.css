@@ -1,0 +1,181 @@
+.page {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+/* Header */
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.top h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.beat {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.live.on .beat {
+  background: var(--done);
+  animation: beat 1.6s ease-in-out infinite;
+}
+@keyframes beat {
+  0%, 100% { box-shadow: 0 0 0 0 var(--done-ring); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+
+/* Form */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+.controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.controls select,
+.controls input {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.controls input { width: 80px; }
+button {
+  font: inherit;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  padding: 9px 16px;
+  cursor: pointer;
+  background: var(--ink);
+  color: var(--paper);
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--processing);
+  outline-offset: 2px;
+}
+
+.error {
+  color: var(--dead);
+  margin: 0 0 16px;
+}
+
+/* Lanes */
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.lane {
+  --lane: var(--queued);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--lane);
+  border-radius: 8px;
+  padding: 12px;
+  min-height: 160px;
+}
+.s-processing { --lane: var(--processing); }
+.s-retrying { --lane: var(--retrying); }
+.s-done { --lane: var(--done); }
+.s-dead { --lane: var(--dead); }
+
+.lane h2 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+}
+.count {
+  color: var(--lane);
+  font-variant-numeric: tabular-nums;
+}
+.empty {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+.lane ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+/* Job cards */
+.job {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--lane);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  background: var(--paper);
+}
+.job-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.job-head strong { font-variant-numeric: tabular-nums; }
+.job-meta {
+  color: var(--muted);
+  margin-top: 2px;
+}
+.job-error {
+  color: var(--dead);
+  margin-top: 4px;
+}
+.retry {
+  margin-top: 8px;
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  background: var(--dead);
+  color: #fff;
+}
+
+/* Phones and small screens: stack the lanes */
+@media (max-width: 900px) {
+  .lanes { grid-template-columns: 1fr; }
+  .lane ul { max-height: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live.on .beat { animation: none; }
+}

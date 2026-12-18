@@ -1,9 +1,18 @@
+const http = require("http");
 const express = require("express");
+const cors = require("cors");
 const { Pool } = require("pg");
 const { Queue } = require("bullmq");
+const IORedis = require("ioredis");
+const { Server } = require("socket.io");
 
 const app = express();
+app.use(cors()); // lets the dashboard (a different port) call the API
 app.use(express.json());
+
+// One HTTP server shared by Express and Socket.io (WebSockets)
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: "*" } });
 
 // Postgres: where we save every job and its status
 const db = new Pool({
@@ -24,6 +33,23 @@ const deadQueue = new Queue("dead-letter", { connection });
 
 // Retry settings: 3 tries total, waiting 1s then 2s between tries
 const RETRY_OPTIONS = { attempts: 3, backoff: { type: "exponential", delay: 1000 } };
+
+// Live updates: workers publish every status change to Redis,
+// the API listens and pushes it to every open dashboard over WebSockets
+const sub = new IORedis(connection);
+sub.subscribe("job-updates");
+sub.on("message", (_channel, message) => {
+  try {
+    io.emit("job:update", JSON.parse(message));
+  } catch (err) {
+    console.error("Bad job update message:", err.message);
+  }
+});
+
+io.on("connection", (socket) => {
+  console.log(`Dashboard connected (${socket.id})`);
+  socket.on("disconnect", () => console.log(`Dashboard disconnected (${socket.id})`));
+});
 
 // Create the table and columns if they don't exist yet
 async function setup() {
@@ -90,6 +116,7 @@ app.post("/jobs", async (req, res) => {
 
     const job = rows[0];
     await enqueue(job);
+    io.emit("job:update", job); // show it on the dashboard right away
     res.status(201).json(job);
   } catch (err) {
     console.error(err);
@@ -155,6 +182,7 @@ app.post("/jobs/:id/retry", async (req, res) => {
 
     // New BullMQ id, because the old one is still stored as failed
     await enqueue(rows[0], `-retry-${Date.now()}`);
+    io.emit("job:update", rows[0]);
     res.json(rows[0]);
   } catch (err) {
     console.error(err);
@@ -164,7 +192,7 @@ app.post("/jobs/:id/retry", async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 setup()
-  .then(() => app.listen(PORT, () => console.log(`API running on http://localhost:${PORT}`)))
+  .then(() => server.listen(PORT, () => console.log(`API running on http://localhost:${PORT}`)))
   .catch((err) => {
     console.error("Startup failed:", err);
     process.exit(1);

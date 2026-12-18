@@ -1,0 +1,43 @@
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap");
+
+:root {
+  --paper: #f3f5f8;
+  --surface: #ffffff;
+  --ink: #1b2433;
+  --muted: #5b6676;
+  --line: #d5dbe3;
+  --queued: #6b7a90;
+  --processing: #2f6fdb;
+  --retrying: #b77d04;
+  --done: #1f8a5b;
+  --done-ring: rgba(31, 138, 91, 0.45);
+  --dead: #c2362f;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #121722;
+    --surface: #1a2130;
+    --ink: #e6eaf0;
+    --muted: #98a2b3;
+    --line: #2c3547;
+    --queued: #8f9db3;
+    --processing: #6c9cf0;
+    --retrying: #e0aa3e;
+    --done: #45b886;
+    --done-ring: rgba(69, 184, 134, 0.45);
+    --dead: #ec6a62;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.4;
+}

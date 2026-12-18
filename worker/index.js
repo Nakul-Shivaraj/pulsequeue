@@ -1,5 +1,6 @@
 const { Worker, Queue } = require("bullmq");
 const { Pool } = require("pg");
+const IORedis = require("ioredis");
 
 // Give each worker a name so you can see who ran which job
 const WORKER_NAME = process.env.WORKER_NAME || `worker-${process.pid}`;
@@ -18,6 +19,14 @@ const connection = {
 };
 const deadQueue = new Queue("dead-letter", { connection });
 
+// Every status change gets published to Redis so the dashboard updates live
+const pub = new IORedis(connection);
+function publish(job) {
+  pub.publish("job-updates", JSON.stringify(job)).catch((err) =>
+    console.error(`[${WORKER_NAME}] could not publish update:`, err.message)
+  );
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // This runs once for every try of every job
@@ -30,7 +39,7 @@ async function processJob(job) {
     `UPDATE jobs
      SET status = 'processing', worker = $2, attempts = attempts + 1, updated_at = now()
      WHERE id = $1 AND status <> 'done'
-     RETURNING attempts, payload`,
+     RETURNING *`,
     [id, WORKER_NAME]
   );
   if (rows.length === 0) {
@@ -38,6 +47,7 @@ async function processJob(job) {
     return { skipped: true };
   }
   const { attempts, payload } = rows[0];
+  publish(rows[0]);
   console.log(`[${WORKER_NAME}] started job ${id} (${job.name}), attempt ${attempts}`);
 
   // 2. Pretend to do real work (send email, resize image, etc.)
@@ -51,11 +61,12 @@ async function processJob(job) {
 
   // 3. Mark it as done
   const result = { message: `${job.name} finished by ${WORKER_NAME}` };
-  await db.query(
+  const done = await db.query(
     `UPDATE jobs SET status = 'done', result = $2, error = NULL, updated_at = now()
-     WHERE id = $1`,
+     WHERE id = $1 RETURNING *`,
     [id, JSON.stringify(result)]
   );
+  publish(done.rows[0]);
 
   console.log(`[${WORKER_NAME}] finished job ${id}`);
   return result;
@@ -76,16 +87,18 @@ worker.on("failed", async (job, err) => {
         { id, type: job.name, error: err.message, failedAt: new Date().toISOString() },
         { jobId: `dead-${id}` }
       );
-      await db.query(
-        "UPDATE jobs SET status = 'dead', error = $2, updated_at = now() WHERE id = $1",
+      const dead = await db.query(
+        "UPDATE jobs SET status = 'dead', error = $2, updated_at = now() WHERE id = $1 RETURNING *",
         [id, err.message]
       );
+      publish(dead.rows[0]);
       console.log(`[${WORKER_NAME}] job ${id} moved to dead-letter queue: ${err.message}`);
     } else {
-      await db.query(
-        "UPDATE jobs SET status = 'retrying', error = $2, updated_at = now() WHERE id = $1",
+      const retrying = await db.query(
+        "UPDATE jobs SET status = 'retrying', error = $2, updated_at = now() WHERE id = $1 RETURNING *",
         [id, err.message]
       );
+      publish(retrying.rows[0]);
       console.log(`[${WORKER_NAME}] job ${id} will retry: ${err.message}`);
     }
   } catch (e) {
@@ -99,6 +112,7 @@ console.log(`${WORKER_NAME} is waiting for jobs...`);
 process.on("SIGINT", async () => {
   await worker.close();
   await deadQueue.close();
+  pub.disconnect();
   await db.end();
   process.exit(0);
 });
