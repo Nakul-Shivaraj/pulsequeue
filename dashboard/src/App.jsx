@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
 import "./App.css";
 
-const API = "http://localhost:3000";
+// Where the API lives (set at build time in Docker, localhost by default)
+const API = import.meta.env.VITE_API_URL || "http://localhost:3000";
 
 // One column per job status, left to right in the order a job moves
 const LANES = [

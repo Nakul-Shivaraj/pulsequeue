@@ -2,8 +2,11 @@ const { Worker, Queue } = require("bullmq");
 const { Pool } = require("pg");
 const IORedis = require("ioredis");
 
-// Give each worker a name so you can see who ran which job
-const WORKER_NAME = process.env.WORKER_NAME || `worker-${process.pid}`;
+const os = require("os");
+
+// Give each worker a name so you can see who ran which job.
+// In Docker/Kubernetes the hostname is the container/pod name, so each copy gets a unique name.
+const WORKER_NAME = process.env.WORKER_NAME || os.hostname();
 
 const db = new Pool({
   host: process.env.PGHOST || "localhost",
@@ -108,11 +111,15 @@ worker.on("failed", async (job, err) => {
 
 console.log(`${WORKER_NAME} is waiting for jobs...`);
 
-// Shut down cleanly on Ctrl+C
-process.on("SIGINT", async () => {
+// Shut down cleanly: Ctrl+C (SIGINT) locally, SIGTERM from Docker/Kubernetes.
+// worker.close() lets the current job finish before exiting.
+async function shutdown(signal) {
+  console.log(`[${WORKER_NAME}] got ${signal}, finishing current job and shutting down...`);
   await worker.close();
   await deadQueue.close();
   pub.disconnect();
   await db.end();
   process.exit(0);
-});
+}
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

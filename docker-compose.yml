@@ -3,6 +3,11 @@ services:
     image: redis:7
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   postgres:
     image: postgres:16
@@ -12,3 +17,49 @@ services:
       POSTGRES_DB: pulsequeue
     ports:
       - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # keeps your jobs when containers restart
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulsequeue"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./api
+    environment:
+      PGHOST: postgres     # inside Docker, services find each other by name
+      REDIS_HOST: redis
+    ports:
+      - "3000:3000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: ./worker
+    environment:
+      PGHOST: postgres
+      REDIS_HOST: redis
+    depends_on:
+      api:
+        condition: service_started
+    deploy:
+      replicas: 2          # run 2 workers
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ./dashboard
+      args:
+        VITE_API_URL: http://localhost:3000   # the browser talks to the API on your laptop
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
