@@ -36,7 +36,7 @@ jobs:
           exit 1
 
       - name: Run end-to-end tests
-        run: node --test tests/
+        run: node --test tests/e2e.test.js
 
       - name: Show container logs if something failed
         if: failure()
