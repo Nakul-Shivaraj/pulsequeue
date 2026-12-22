@@ -38,6 +38,9 @@ jobs:
       - name: Run end-to-end tests
         run: node --test tests/e2e.test.js
 
+      - name: Run crash recovery test (kills a worker mid-job)
+        run: node --test tests/crash.test.js
+
       - name: Show container logs if something failed
         if: failure()
         run: docker compose logs

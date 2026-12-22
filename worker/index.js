@@ -48,6 +48,11 @@ const jobsProcessed = new client.Counter({
   labelNames: ["type", "outcome"],
 });
 
+const jobsStalled = new client.Counter({
+  name: "pulsequeue_jobs_stalled_total",
+  help: "Jobs whose worker died mid-job and were put back in the queue",
+});
+
 const jobDuration = new client.Histogram({
   name: "pulsequeue_job_duration_seconds",
   help: "How long successful jobs took",
@@ -93,7 +98,9 @@ async function processJob(job) {
   const stopTimer = jobDuration.startTimer({ type: job.name });
 
   // 2. Pretend to do real work (send email, resize image, etc.)
-  await sleep(JOB_DURATION_MS);
+  //    payload.durationMs lets a single job run longer (used by the crash test)
+  const duration = Math.min(Number(payload && payload.durationMs) || JOB_DURATION_MS, 60000);
+  await sleep(duration);
 
   // For testing: fail the first N attempts if payload.failTimes is set
   const failTimes = (payload && payload.failTimes) || 0;
@@ -116,7 +123,20 @@ async function processJob(job) {
   return result;
 }
 
-const worker = new Worker("jobs", processJob, { connection, concurrency: CONCURRENCY });
+// Crash safety: a worker holds a "lock" on each job and keeps renewing it.
+// If the worker dies, the lock expires (15s) and another worker's check (every 10s)
+// puts the job back in the queue. Our "status <> 'done'" check makes the re-run safe.
+const worker = new Worker("jobs", processJob, {
+  connection,
+  concurrency: CONCURRENCY,
+  lockDuration: 15000,
+  stalledInterval: 10000,
+});
+
+worker.on("stalled", (jobId) => {
+  jobsStalled.inc();
+  console.log(`[${WORKER_NAME}] job ${jobId} was stalled (its worker died), putting it back in the queue`);
+});
 
 // When a try fails: "retrying" if tries are left, otherwise send it to the dead-letter queue
 worker.on("failed", async (job, err) => {

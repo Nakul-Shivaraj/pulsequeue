@@ -1,0 +1,53 @@
+# Alert rules. See them at http://localhost:9090/alerts
+# (green = OK, yellow = Pending, red = Firing)
+groups:
+  - name: pulsequeue
+    rules:
+      - alert: NoWorkersRunning
+        expr: absent(up{job="workers"} == 1)
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "No workers are running, so no jobs are being processed"
+
+      - alert: ApiInstanceDown
+        expr: up{job="api"} == 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "API instance {{ $labels.instance }} is down"
+
+      - alert: QueueBacklog
+        expr: max(pulsequeue_queue_jobs{state="waiting"}) > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 100 jobs waiting for 2 minutes. Add workers?"
+
+      - alert: DeadLetterGrowing
+        expr: max(pulsequeue_dead_letter_jobs) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} jobs in the dead-letter queue need attention"
+
+      - alert: HighFailureRate
+        expr: |
+          sum(rate(pulsequeue_jobs_processed_total{outcome=~"retrying|dead"}[5m]))
+            / sum(rate(pulsequeue_jobs_processed_total[5m])) > 0.2
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 20% of job attempts are failing"
+
+      - alert: WorkerCrashedMidJob
+        expr: sum(increase(pulsequeue_jobs_stalled_total[5m])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "A worker died mid-job in the last 5 minutes (the job was put back in the queue)"

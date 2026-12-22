@@ -1,13 +1,20 @@
 global:
-  scrape_interval: 5s   # ask every app for its numbers every 5 seconds
+  scrape_interval: 5s       # ask every app for its numbers every 5 seconds
+  evaluation_interval: 5s   # check the alert rules every 5 seconds
+
+rule_files:
+  - /etc/prometheus/alerts.yml
 
 scrape_configs:
+  # Docker's DNS returns every container for a service name,
+  # so Prometheus finds all API copies and all workers automatically
   - job_name: api
-    static_configs:
-      - targets: ["api:3000"]
+    dns_sd_configs:
+      - names: ["api"]
+        type: A
+        port: 3000
+        refresh_interval: 10s
 
-  # Docker's DNS returns every worker container for the name "worker",
-  # so scaling to 4 workers means Prometheus finds all 4 automatically
   - job_name: workers
     dns_sd_configs:
       - names: ["worker"]

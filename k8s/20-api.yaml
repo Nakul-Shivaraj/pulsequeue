@@ -4,7 +4,7 @@ metadata:
   name: api
   namespace: pulsequeue
 spec:
-  replicas: 1   # Socket.io with more than 1 API pod would need sticky sessions
+  replicas: 3   # WebSocket-only + Redis pub/sub, so no sticky sessions needed
   selector:
     matchLabels:
       app: api

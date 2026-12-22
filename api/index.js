@@ -1,4 +1,5 @@
 const http = require("http");
+const os = require("os");
 const express = require("express");
 const cors = require("cors");
 const { Pool } = require("pg");
@@ -7,13 +8,22 @@ const IORedis = require("ioredis");
 const { Server } = require("socket.io");
 const client = require("prom-client");
 
+// Each API copy has its own name, so you can see the load balancer spreading requests
+const INSTANCE = os.hostname();
+
 const app = express();
 app.use(cors()); // lets the dashboard (a different port) call the API
 app.use(express.json());
+app.use((req, res, next) => {
+  res.set("X-API-Instance", INSTANCE);
+  next();
+});
 
-// One HTTP server shared by Express and Socket.io (WebSockets)
+// One HTTP server shared by Express and Socket.io (WebSockets).
+// WebSocket-only (no long-polling fallback), so several API copies can sit behind
+// a load balancer without sticky sessions.
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: "*" } });
+const io = new Server(server, { cors: { origin: "*" }, transports: ["websocket"] });
 
 // Postgres: where we save every job and its status
 const db = new Pool({
@@ -77,8 +87,16 @@ new client.Gauge({
 // Retry settings: 3 tries total, waiting 1s then 2s between tries
 const RETRY_OPTIONS = { attempts: 3, backoff: { type: "exponential", delay: 1000 } };
 
-// Live updates: workers publish every status change to Redis,
-// the API listens and pushes it to every open dashboard over WebSockets
+// Live updates: every status change goes to the Redis channel "job-updates".
+// Every API copy listens to it and pushes it to its own dashboards over WebSockets,
+// so a dashboard sees every update no matter which API copy it's connected to.
+const pub = new IORedis(connection);
+function broadcast(job) {
+  pub.publish("job-updates", JSON.stringify(job)).catch((err) =>
+    console.error("Could not publish update:", err.message)
+  );
+}
+
 const sub = new IORedis(connection);
 sub.subscribe("job-updates");
 sub.on("message", (_channel, message) => {
@@ -94,8 +112,20 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => console.log(`Dashboard disconnected (${socket.id})`));
 });
 
-// Create the table and columns if they don't exist yet
+// Create the table and columns if they don't exist yet.
+// Several API copies start at once, so a Postgres lock makes sure only one runs this at a time.
 async function setup() {
+  const conn = await db.connect();
+  try {
+    await conn.query("SELECT pg_advisory_lock(424242)");
+    await createSchema(conn);
+  } finally {
+    await conn.query("SELECT pg_advisory_unlock(424242)").catch(() => {});
+    conn.release();
+  }
+}
+
+async function createSchema(db) {
   await db.query(`
     CREATE TABLE IF NOT EXISTS jobs (
       id SERIAL PRIMARY KEY,
@@ -149,7 +179,7 @@ app.get("/metrics", async (req, res) => {
 app.get("/health", async (req, res) => {
   try {
     await db.query("SELECT 1");
-    res.json({ ok: true });
+    res.json({ ok: true, instance: INSTANCE });
   } catch {
     res.status(503).json({ ok: false });
   }
@@ -180,7 +210,7 @@ app.post("/jobs", async (req, res) => {
     const job = rows[0];
     await enqueue(job);
     jobsCreated.inc({ type });
-    io.emit("job:update", job); // show it on the dashboard right away
+    broadcast(job); // show it on every dashboard right away
     res.status(201).json(job);
   } catch (err) {
     console.error(err);
@@ -263,7 +293,7 @@ app.post("/jobs/:id/retry", async (req, res) => {
 
     // New BullMQ id, because the old one is still stored as failed
     await enqueue(rows[0], `-retry-${Date.now()}`);
-    io.emit("job:update", rows[0]);
+    broadcast(rows[0]);
     res.json(rows[0]);
   } catch (err) {
     console.error(err);
@@ -273,7 +303,7 @@ app.post("/jobs/:id/retry", async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 setup()
-  .then(() => server.listen(PORT, () => console.log(`API running on http://localhost:${PORT}`)))
+  .then(() => server.listen(PORT, () => console.log(`API ${INSTANCE} running on port ${PORT}`)))
   .catch((err) => {
     console.error("Startup failed:", err);
     process.exit(1);

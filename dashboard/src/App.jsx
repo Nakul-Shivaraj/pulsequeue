@@ -56,7 +56,7 @@ export default function App() {
 
   useEffect(() => {
     loadJobs();
-    const socket = io(API);
+    const socket = io(API, { transports: ["websocket"] });
     socket.on("connect", () => {
       setConnected(true);
       loadJobs(); // catch up on anything missed while disconnected
