@@ -1,6 +1,8 @@
 const { Worker, Queue } = require("bullmq");
 const { Pool } = require("pg");
 const IORedis = require("ioredis");
+const http = require("http");
+const client = require("prom-client");
 
 const os = require("os");
 
@@ -32,6 +34,37 @@ function publish(job) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// ---------- Metrics (Prometheus reads these from :9100/metrics) ----------
+client.collectDefaultMetrics();
+client.register.setDefaultLabels({ worker: WORKER_NAME });
+
+const jobsProcessed = new client.Counter({
+  name: "pulsequeue_jobs_processed_total",
+  help: "Job attempts handled by this worker, by outcome (done, retrying, dead, skipped)",
+  labelNames: ["type", "outcome"],
+});
+
+const jobDuration = new client.Histogram({
+  name: "pulsequeue_job_duration_seconds",
+  help: "How long successful jobs took",
+  labelNames: ["type"],
+  buckets: [0.5, 1, 2, 3, 5, 10, 30],
+});
+
+const METRICS_PORT = Number(process.env.METRICS_PORT || 9100);
+const metricsServer = http.createServer(async (req, res) => {
+  if (req.url === "/metrics") {
+    res.setHeader("Content-Type", client.register.contentType);
+    res.end(await client.register.metrics());
+  } else {
+    res.statusCode = 404;
+    res.end();
+  }
+});
+metricsServer.listen(METRICS_PORT, () =>
+  console.log(`[${WORKER_NAME}] metrics on :${METRICS_PORT}/metrics`)
+);
+
 // This runs once for every try of every job
 async function processJob(job) {
   const { id } = job.data;
@@ -46,12 +79,14 @@ async function processJob(job) {
     [id, WORKER_NAME]
   );
   if (rows.length === 0) {
+    jobsProcessed.inc({ type: job.name, outcome: "skipped" });
     console.log(`[${WORKER_NAME}] job ${id} is already done, skipping`);
     return { skipped: true };
   }
   const { attempts, payload } = rows[0];
   publish(rows[0]);
   console.log(`[${WORKER_NAME}] started job ${id} (${job.name}), attempt ${attempts}`);
+  const stopTimer = jobDuration.startTimer({ type: job.name });
 
   // 2. Pretend to do real work (send email, resize image, etc.)
   await sleep(2000);
@@ -70,6 +105,8 @@ async function processJob(job) {
     [id, JSON.stringify(result)]
   );
   publish(done.rows[0]);
+  stopTimer();
+  jobsProcessed.inc({ type: job.name, outcome: "done" });
 
   console.log(`[${WORKER_NAME}] finished job ${id}`);
   return result;
@@ -82,6 +119,7 @@ worker.on("failed", async (job, err) => {
   if (!job) return;
   const { id } = job.data;
   const outOfTries = job.attemptsMade >= (job.opts.attempts || 1);
+  jobsProcessed.inc({ type: job.name, outcome: outOfTries ? "dead" : "retrying" });
 
   try {
     if (outOfTries) {
@@ -116,6 +154,7 @@ console.log(`${WORKER_NAME} is waiting for jobs...`);
 async function shutdown(signal) {
   console.log(`[${WORKER_NAME}] got ${signal}, finishing current job and shutting down...`);
   await worker.close();
+  metricsServer.close();
   await deadQueue.close();
   pub.disconnect();
   await db.end();

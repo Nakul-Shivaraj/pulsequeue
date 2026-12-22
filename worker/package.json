@@ -13,6 +13,7 @@
   "dependencies": {
     "bullmq": "^6.7.16",
     "ioredis": "^6.2.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "prom-client": "^15.1.3"
   }
 }

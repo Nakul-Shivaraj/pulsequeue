@@ -5,6 +5,7 @@ const { Pool } = require("pg");
 const { Queue } = require("bullmq");
 const IORedis = require("ioredis");
 const { Server } = require("socket.io");
+const client = require("prom-client");
 
 const app = express();
 app.use(cors()); // lets the dashboard (a different port) call the API
@@ -30,6 +31,48 @@ const connection = {
 };
 const jobQueue = new Queue("jobs", { connection });
 const deadQueue = new Queue("dead-letter", { connection });
+
+// ---------- Metrics (Prometheus reads these from GET /metrics) ----------
+client.collectDefaultMetrics(); // CPU, memory, event loop lag, etc.
+
+const jobsCreated = new client.Counter({
+  name: "pulsequeue_jobs_created_total",
+  help: "Jobs submitted through the API",
+  labelNames: ["type"],
+});
+
+// Queue sizes are read from Redis each time Prometheus asks
+new client.Gauge({
+  name: "pulsequeue_queue_jobs",
+  help: "Jobs in the Redis queue, by state",
+  labelNames: ["state"],
+  async collect() {
+    const [waiting, active, delayed] = await Promise.all([
+      jobQueue.getWaitingCount(),
+      jobQueue.getActiveCount(),
+      jobQueue.getDelayedCount(), // waiting out a retry backoff
+    ]);
+    this.set({ state: "waiting" }, waiting);
+    this.set({ state: "active" }, active);
+    this.set({ state: "delayed" }, delayed);
+  },
+});
+
+new client.Gauge({
+  name: "pulsequeue_dead_letter_jobs",
+  help: "Jobs sitting in the dead-letter queue",
+  async collect() {
+    this.set(await deadQueue.getWaitingCount());
+  },
+});
+
+new client.Gauge({
+  name: "pulsequeue_dashboard_connections",
+  help: "Open dashboard WebSocket connections",
+  collect() {
+    this.set(io.engine.clientsCount);
+  },
+});
 
 // Retry settings: 3 tries total, waiting 1s then 2s between tries
 const RETRY_OPTIONS = { attempts: 3, backoff: { type: "exponential", delay: 1000 } };
@@ -92,6 +135,16 @@ function parseId(req, res) {
   return id;
 }
 
+// Prometheus scrapes this every few seconds
+app.get("/metrics", async (req, res) => {
+  try {
+    res.set("Content-Type", client.register.contentType);
+    res.end(await client.register.metrics());
+  } catch (err) {
+    res.status(500).end(err.message);
+  }
+});
+
 // Health check: Kubernetes calls this to know if the API is ready for traffic
 app.get("/health", async (req, res) => {
   try {
@@ -126,6 +179,7 @@ app.post("/jobs", async (req, res) => {
 
     const job = rows[0];
     await enqueue(job);
+    jobsCreated.inc({ type });
     io.emit("job:update", job); // show it on the dashboard right away
     res.status(201).json(job);
   } catch (err) {
