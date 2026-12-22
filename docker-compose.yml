@@ -46,6 +46,8 @@ services:
     environment:
       PGHOST: postgres
       REDIS_HOST: redis
+      JOB_DURATION_MS: ${JOB_DURATION_MS:-2000}          # fake work time per job
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}       # jobs at once per worker
     depends_on:
       api:
         condition: service_started

@@ -214,6 +214,23 @@ app.get("/jobs/:id", async (req, res) => {
   }
 });
 
+// Totals by status plus what's in the Redis queue (used by the load test)
+app.get("/stats", async (req, res) => {
+  try {
+    const { rows } = await db.query("SELECT status, count(*)::int AS n FROM jobs GROUP BY status");
+    const byStatus = Object.fromEntries(rows.map((r) => [r.status, r.n]));
+    const [waiting, active, delayed] = await Promise.all([
+      jobQueue.getWaitingCount(),
+      jobQueue.getActiveCount(),
+      jobQueue.getDelayedCount(),
+    ]);
+    res.json({ byStatus, queue: { waiting, active, delayed } });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "could not read stats" });
+  }
+});
+
 // See everything in the dead-letter queue
 app.get("/dlq", async (req, res) => {
   try {

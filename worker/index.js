@@ -34,6 +34,10 @@ function publish(job) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// How long the fake work takes, and how many jobs one worker runs at the same time
+const JOB_DURATION_MS = Number(process.env.JOB_DURATION_MS || 2000);
+const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY || 1);
+
 // ---------- Metrics (Prometheus reads these from :9100/metrics) ----------
 client.collectDefaultMetrics();
 client.register.setDefaultLabels({ worker: WORKER_NAME });
@@ -89,7 +93,7 @@ async function processJob(job) {
   const stopTimer = jobDuration.startTimer({ type: job.name });
 
   // 2. Pretend to do real work (send email, resize image, etc.)
-  await sleep(2000);
+  await sleep(JOB_DURATION_MS);
 
   // For testing: fail the first N attempts if payload.failTimes is set
   const failTimes = (payload && payload.failTimes) || 0;
@@ -112,7 +116,7 @@ async function processJob(job) {
   return result;
 }
 
-const worker = new Worker("jobs", processJob, { connection });
+const worker = new Worker("jobs", processJob, { connection, concurrency: CONCURRENCY });
 
 // When a try fails: "retrying" if tries are left, otherwise send it to the dead-letter queue
 worker.on("failed", async (job, err) => {
@@ -147,7 +151,9 @@ worker.on("failed", async (job, err) => {
   }
 });
 
-console.log(`${WORKER_NAME} is waiting for jobs...`);
+console.log(
+  `${WORKER_NAME} is waiting for jobs (concurrency ${CONCURRENCY}, job time ${JOB_DURATION_MS}ms)...`
+);
 
 // Shut down cleanly: Ctrl+C (SIGINT) locally, SIGTERM from Docker/Kubernetes.
 // worker.close() lets the current job finish before exiting.
